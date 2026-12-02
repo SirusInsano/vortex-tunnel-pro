@@ -136,7 +136,9 @@ pub fn probe_pool_json(targets: &[Target], concurrency: usize, timeout_ms: u64) 
     }
 
     let cursor = Arc::new(AtomicUsize::new(0));
-    let out: Arc<Mutex<Vec<(String, u16, bool, u64, String, String)>>> =
+    // (idx, host, port, alive, ms, ip, err) — o idx mantem a ordem de entrada,
+    // senao o pool devolve na ordem de conclusao e o front casa errado.
+    let out: Arc<Mutex<Vec<(usize, String, u16, bool, u64, String, String)>>> =
         Arc::new(Mutex::new(Vec::with_capacity(n)));
     let done = Arc::new(AtomicBool::new(false));
     let workers = concurrency.clamp(1, 64).min(n);
@@ -159,7 +161,7 @@ pub fn probe_pool_json(targets: &[Target], concurrency: usize, timeout_ms: u64) 
                 let t = &list[idx];
                 let (alive, ms, ip, err) = probe(&t.host, t.port, timeout_ms);
                 if let Ok(mut g) = out.lock() {
-                    g.push((t.host.clone(), t.port, alive, ms, ip, err));
+                    g.push((idx, t.host.clone(), t.port, alive, ms, ip, err));
                 }
             }
         }));
@@ -169,13 +171,16 @@ pub fn probe_pool_json(targets: &[Target], concurrency: usize, timeout_ms: u64) 
     }
 
     let items = match out.lock() {
-        Ok(g) => g,
+        Ok(mut g) => {
+            g.sort_by_key(|r| r.0);
+            g
+        }
         Err(_) => return r#"{"ok":false,"error":"lock"}"#.to_string(),
     };
 
     let mut json = String::with_capacity(items.len() * 110 + 24);
     json.push_str(r#"{"ok":true,"results":["#);
-    for (i, (host, port, alive, ms, ip, err)) in items.iter().enumerate() {
+    for (i, (_idx, host, port, alive, ms, ip, err)) in items.iter().enumerate() {
         if i > 0 {
             json.push(',');
         }
