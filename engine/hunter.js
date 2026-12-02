@@ -291,15 +291,19 @@ function tlsProbe(host, sni, timeoutMs = 4000) {
 }
 
 async function probePool(targets, concurrency = 24) {
-  const queue = targets.slice();
+  // O pool termina fora de ordem: cada slot carrega seu indice e o resultado
+  // final e reordenado. Sem isso, probes[i] aponta para o host errado.
+  const queue = targets.map((t, idx) => ({ host: t.host, port: t.port, idx }));
   const out = [];
   async function worker() {
     while (queue.length) {
       const t = queue.shift();
-      out.push(await tcpProbe(t.host, t.port));
+      const p = await tcpProbe(t.host, t.port);
+      out.push({ idx: t.idx, ...p });
     }
   }
   await Promise.all(Array.from({ length: Math.min(concurrency, queue.length || 1) }, worker));
+  out.sort((a, b) => a.idx - b.idx);
   return out;
 }
 
