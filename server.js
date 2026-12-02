@@ -9,6 +9,7 @@ const { DEFAULT_SCAN_HOSTS, scanHostList } = require('./engine/scanner');
 const { TunnelProxyServer } = require('./engine/proxy');
 const { runMultiVectorBreachAudit } = require('./engine/breach_hunter');
 const { crawlAndProbeSubdomains } = require('./engine/subfinder');
+const { hunt: huntConfigs, parseBlob: parseHunterBlob, probePool: hunterProbePool } = require('./engine/hunter');
 
 const logs = [];
 function addLog(msg) {
@@ -199,6 +200,47 @@ function createControlServer() {
       const aliveCount = results.filter((r) => r.alive).length;
       addLog(`[Scanner] Concluído: ${aliveCount}/${list.length} hosts responderam.`);
       return sendJson(res, 200, { ok: true, results });
+    }
+
+    if (pathname === '/api/hunter/hunt' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        addLog('[Caçador] Coletando configs publicas nos CDNs...');
+        const report = await huntConfigs({
+          limit: Math.min(Number(body.limit) || 60, 200),
+          concurrency: Math.min(Number(body.concurrency) || 24, 64),
+          doTls: body.doTls !== false
+        });
+        const aliveCount = report.results.filter((r) => r.alive).length;
+        addLog(
+          `[Caçador] ${aliveCount}/${report.tested} configs vivas de ${report.collected} coletadas.`
+        );
+        return sendJson(res, 200, { ok: true, ...report });
+      } catch (err) {
+        addLog(`[Caçador] Erro: ${err.message}`);
+        return sendJson(res, 500, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === '/api/hunter/probe' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const raw = body.blob || '';
+        const targets = Array.isArray(body.targets)
+          ? body.targets.slice(0, 200)
+          : parseHunterBlob(raw)
+              .slice(0, Math.min(Number(body.limit) || 60, 200))
+              .map((c) => ({ host: c.host, port: c.port }));
+
+        if (targets.length === 0) return sendJson(res, 200, { ok: true, results: [] });
+
+        addLog(`[Caçador] Testando ${targets.length} alvos TCP...`);
+        const results = await hunterProbePool(targets, Math.min(Number(body.concurrency) || 24, 64));
+        addLog(`[Caçador] ${results.filter((r) => r.alive).length}/${results.length} responderam.`);
+        return sendJson(res, 200, { ok: true, results });
+      } catch (err) {
+        return sendJson(res, 500, { ok: false, error: err.message });
+      }
     }
 
     if (pathname === '/api/logs/clear' && req.method === 'POST') {

@@ -1,8 +1,8 @@
 {
-  "version": "2.9.0",
-  "build": 29,
-  "releasedAt": "2026-11-27T16:32:00Z",
+  "version": "3.0.0",
+  "build": 30,
+  "releasedAt": "2026-12-01T22:40:00Z",
   "apkUrl": "https://github.com/SirusInsano/vortex-tunnel-pro/releases/latest/download/VortexTunnelPro.apk",
   "exeUrl": "https://github.com/SirusInsano/vortex-tunnel-pro/releases/latest/download/DragonVortex.exe",
-  "notes": "DragonVortex v2.9: Correção da Tela Azul no Auto-Update + Bypass DNS 1.1.1.1:443 + [VPN] Global"
+  "notes": "DragonVortex v3.0 - Cacador integrado: coleta VLESS/VMess/Trojan/SS nos CDNs, testa TCP nativo, ranqueia e conecta direto no tunel. Nova aba Cacador."
 }

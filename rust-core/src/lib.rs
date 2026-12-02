@@ -10,6 +10,8 @@ const INDEX_HTML: &str = include_str!("../../public/index.html");
 const MANIFEST_JSON: &str = include_str!("../../public/manifest.json");
 const ICON_SVG: &str = include_str!("../../public/icon.svg");
 
+pub mod hunter;
+
 #[derive(Clone, Debug)]
 pub struct TunnelConfig {
     pub mode: String,
@@ -867,6 +869,23 @@ fn handle_ui_http_request(mut stream: TcpStream, stats: Arc<EngineStats>) {
             items.join(",")
         );
         send_http_response(stream, "200 OK", "application/json; charset=utf-8", body.as_bytes());
+        return;
+    }
+
+    if path == "/api/hunter/probe" && method == "POST" {
+        let body = match req.split("\r\n\r\n").nth(1) {
+            Some(b) => b.to_string(),
+            None => String::new(),
+        };
+        let targets = hunter::parse_targets(&body);
+        let limit = targets.len().min(200);
+        let trimmed: Vec<hunter::Target> = targets.into_iter().take(limit).collect();
+        let json = hunter::probe_pool_json(&trimmed, 24, 3500);
+        stats.log(&format!(
+            "[Caçador] {} alvos testados (TCP nativo Rust).",
+            trimmed.len()
+        ));
+        send_http_response(stream, "200 OK", "application/json; charset=utf-8", json.as_bytes());
         return;
     }
 

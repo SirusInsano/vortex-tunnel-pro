@@ -508,6 +508,42 @@
     </div>
 
     <!-- ABA 3: MODO AVANÇADO (ESCONDIDO PARA QUEM É TÉCNICO) -->
+    <!-- ABA 4: CAÇADOR DE CONFIGS GRATIS (VLESS/VMess/Trojan/SS) -->
+    <div id="tab-hunter" class="panel">
+      <div class="card">
+        <h3>Caçador de Configs</h3>
+        <div style="font-size:0.75rem;color:var(--muted);margin:5px 0 12px">
+          Coleta configs publicas nos CDNs, testa TCP real e ranqueia por latencia.
+          Depois e so tocar em USAR - o Vortex conecta com a SNI encontrada.
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <div>
+            <label>Configs a testar</label>
+            <input id="hunterLimit" type="number" value="40" min="5" max="200" />
+          </div>
+          <div>
+            <label>TLS check</label>
+            <select id="hunterTls">
+              <option value="1">Ligado (mais lento)</option>
+              <option value="0">Desligado (so TCP, rapido)</option>
+            </select>
+          </div>
+        </div>
+        <label>Configs coladas (opcional)</label>
+        <textarea id="hunterPaste" placeholder="Cole vless://, vmess://, trojan:// ou ss:// - uma por linha. Vazio = usa os feeds publicos."></textarea>
+        <button class="magic-btn" style="margin-top:12px" onclick="runHunter()">CAÇAR E TESTAR</button>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+          <button class="ota-sync-btn" onclick="pasteHunterClipboard()">Colar do clipboard</button>
+          <button class="ota-sync-btn" onclick="document.getElementById('hunterPaste').value=''">Limpar campo</button>
+        </div>
+        <div id="hunterStatus" style="text-align:center;color:var(--cyan);font-size:0.78rem;padding:10px 0 0">
+          Aguardando varredura.
+        </div>
+      </div>
+
+      <div id="hunterResultsBox"></div>
+    </div>
+
     <div id="tab-adv" class="panel">
       <div class="card">
         <h3>Configurações Técnicas & Atualização</h3>
@@ -552,7 +588,11 @@
       <svg viewBox="0 0 24 24"><path d="M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3c-.46-4.17-3.77-7.48-7.94-7.94V1h-2v2.06C6.83 3.52 3.52 6.83 3.06 11H1v2h2.06c.46 4.17 3.77 7.48 7.94 7.94V23h2v-2.06c4.17-.46 7.48-3.77 7.94-7.94H23v-2h-2.06z"/></svg>
       <span>Auto-Brecha</span>
     </div>
-    <div class="nav-item" onclick="switchTab('adv', 2)">
+    <div class="nav-item" onclick="switchTab('hunter', 2)">
+      <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+      <span>Caçador</span>
+    </div>
+    <div class="nav-item" onclick="switchTab('adv', 3)">
       <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58z"/></svg>
       <span>Avançado</span>
     </div>
@@ -931,6 +971,321 @@
           document.getElementById('statPing').textContent = data.keepAlive.lastLatencyMs + ' ms';
         }
       } catch (e) {}
+    }
+
+    // ======================================================================
+    // CAÇADOR DE CONFIGS (VLESS / VMess / Trojan / SS)
+    // No .exe (Node) usa /api/hunter/hunt — o servidor coleta e testa.
+    // No APK (Rust) usa /api/hunter/probe — o WebView coleta via CDN e o
+    // Rust faz o socket TCP nativo (WebView nao abre TCP cru).
+    // ======================================================================
+    const HUNTER_SOURCES = [
+      'https://raw.githubusercontent.com/barry-far/V2ray-Configs/main/All_Configs_Sub.txt',
+      'https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/sub/sub_merge.txt',
+      'https://raw.githubusercontent.com/soroushmirzaei/telegram-configs-collector/main/protocols/vless',
+      'https://raw.githubusercontent.com/Epodonios/v2ray-configs/main/All_Configs_Sub.txt',
+      'https://raw.githubusercontent.com/roosterkid/openproxylist/main/V2RAY_RAW.txt'
+    ];
+
+    const HUNTER_BUNDLED = 'vless://11111111-1111-1111-1111-111111111111@104.16.0.1:443?encryption=none&security=tls&sni=cdn.example.com&type=ws&host=cdn.example.com&path=%2F#offline-seed';
+
+    state.hunterResults = [];
+
+    function hunterMirrors(url) {
+      const m = url.match(/^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)$/);
+      if (!m) return [url];
+      const owner = m[1], repo = m[2], branch = m[3], path = m[4];
+      return [
+        url,
+        'https://cdn.jsdelivr.net/gh/' + owner + '/' + repo + '@' + branch + '/' + path,
+        'https://testingcf.jsdelivr.net/gh/' + owner + '/' + repo + '@' + branch + '/' + path,
+        'https://gcore.jsdelivr.net/gh/' + owner + '/' + repo + '@' + branch + '/' + path,
+        'https://cdn.statically.io/gh/' + owner + '/' + repo + '/' + branch + '/' + path,
+        'https://raw.githack.com/' + owner + '/' + repo + '/' + branch + '/' + path
+      ];
+    }
+
+    async function hunterFetchText(url, timeoutMs) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(function () { ctrl.abort(); }, timeoutMs || 9000);
+      try {
+        const res = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
+        if (!res.ok) return '';
+        const txt = await res.text();
+        return txt.length > 40 ? txt : '';
+      } catch (e) {
+        return '';
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    async function hunterPullOne(url) {
+      const routes = hunterMirrors(url);
+      for (let i = 0; i < routes.length; i++) {
+        const body = await hunterFetchText(routes[i], 9000);
+        if (body) return body;
+      }
+      return '';
+    }
+
+    function hunterB64(s) {
+      try {
+        return atob(String(s).replace(/-/g, '+').replace(/_/g, '/'));
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function hunterPortOf(u, fallback) {
+      if (!u) return fallback;
+      const v6 = String(u).match(/^\[[0-9a-fA-F:]+\]:(\d+)/);
+      if (v6) return Number(v6[1]);
+      const parts = String(u).split(':');
+      const p = Number(parts[parts.length - 1]);
+      return (isFinite(p) && p > 0 && p < 65536) ? p : fallback;
+    }
+
+    function hunterParseUri(raw) {
+      const line = String(raw || '').trim();
+      if (line.length < 12) return null;
+      try {
+        if (line.indexOf('vless://') === 0) {
+          const u = new URL(line.replace(/^vless:\/\//, 'http://'));
+          const id = decodeURIComponent(u.username || '');
+          if (!id) return null;
+          const q = u.searchParams;
+          return {
+            proto: 'vless', id: id, host: u.hostname, port: hunterPortOf(u.host, 443),
+            sni: q.get('sni') || q.get('host') || u.hostname,
+            wsHost: q.get('host') || '', wsPath: q.get('path') || '/',
+            net: q.get('type') || 'tcp', tls: (q.get('security') || 'none') === 'tls',
+            uri: line
+          };
+        }
+        if (line.indexOf('vmess://') === 0) {
+          const body = hunterB64(line.replace(/^vmess:\/\//, '').split('#')[0]);
+          if (!body) return null;
+          const j = JSON.parse(body);
+          if (!j.add || !j.port) return null;
+          return {
+            proto: 'vmess', id: j.id, host: j.add, port: Number(j.port) || 443,
+            sni: j.sni || j.host || j.add,
+            wsHost: j.host || '', wsPath: j.path || '/',
+            net: j.net || 'tcp', tls: j.tls === 'tls', uri: line
+          };
+        }
+        if (line.indexOf('trojan://') === 0) {
+          const u = new URL(line.replace(/^trojan:\/\//, 'http://'));
+          if (!u.username) return null;
+          const q = u.searchParams;
+          return {
+            proto: 'trojan', id: decodeURIComponent(u.username), host: u.hostname,
+            port: hunterPortOf(u.host, 443),
+            sni: q.get('sni') || q.get('peer') || u.hostname,
+            wsHost: q.get('host') || '', wsPath: q.get('path') || '/',
+            net: q.get('type') || 'tcp', tls: true, uri: line
+          };
+        }
+        if (line.indexOf('ss://') === 0) {
+          const inner = line.replace(/^ss:\/\//, '').split('#')[0];
+          if (inner.indexOf('@') !== -1) {
+            const u = new URL('http://' + inner);
+            const cred = hunterB64(decodeURIComponent(u.username));
+            return {
+              proto: 'ss', id: cred, method: cred.split(':')[0], host: u.hostname,
+              port: hunterPortOf(u.host, 8388), sni: '', wsHost: '', wsPath: '/',
+              net: 'tcp', tls: false, uri: line
+            };
+          }
+          const dec = hunterB64(inner);
+          const m = dec.match(/^([^:]+):(.+)@([^:]+):(\d+)$/);
+          if (!m) return null;
+          return {
+            proto: 'ss', id: m[1] + ':' + m[2], method: m[1], host: m[3],
+            port: Number(m[4]), sni: '', wsHost: '', wsPath: '/',
+            net: 'tcp', tls: false, uri: line
+          };
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    function hunterParseBlob(text) {
+      const out = [];
+      const seen = {};
+      String(text || '').split(/[\r\n]+/).forEach(function (l) {
+        const c = hunterParseUri(l);
+        if (!c || !c.host || !c.port) return;
+        const key = c.proto + '|' + c.host + '|' + c.port + '|' + c.id;
+        if (seen[key]) return;
+        seen[key] = 1;
+        out.push(c);
+      });
+      return out;
+    }
+
+    function hunterScore(c, probe) {
+      let s = 0;
+      if (probe && probe.alive) s += 500;
+      if (probe) s += Math.max(0, 300 - Math.min(300, probe.ms || 0));
+      if (c.tls && probe && probe.alive) s += 200;
+      if (c.proto === 'vless' || c.proto === 'trojan') s += 60;
+      if (c.net === 'ws' || c.net === 'grpc') s += 30;
+      if (!probe || !probe.alive) s -= 400;
+      return s;
+    }
+
+    function hunterStatus(msg) {
+      const el = document.getElementById('hunterStatus');
+      if (el) el.textContent = msg;
+    }
+
+    async function pasteHunterClipboard() {
+      try {
+        const txt = await navigator.clipboard.readText();
+        const box = document.getElementById('hunterPaste');
+        box.value = (box.value ? box.value + '\n' : '') + txt;
+        hunterStatus('Clipboard colado. Toque em CACAR E TESTAR.');
+      } catch (e) {
+        hunterStatus('Clipboard bloqueado pelo sistema. Cole manualmente.');
+      }
+    }
+
+    async function runHunter() {
+      const limit = Math.min(Number(document.getElementById('hunterLimit').value) || 40, 200);
+      const useTls = document.getElementById('hunterTls').value === '1';
+      const paste = (document.getElementById('hunterPaste').value || '').trim();
+      const box = document.getElementById('hunterResultsBox');
+      box.innerHTML = '';
+      hunterStatus('Procurando configs...');
+
+      // ---------- caminho 1: back-end Node (tudo no servidor) ----------
+      try {
+        const res = await fetch('/api/hunter/hunt', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ limit: limit, concurrency: 24, doTls: useTls })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.ok && data.results && data.results.length) {
+            state.hunterResults = data.results.slice(0, 200);
+            renderHunterResults(data.collected, data.tested);
+            return;
+          }
+        }
+      } catch (e) {}
+
+      // ---------- caminho 2: APK Rust — coleta no WebView, probe no nativo ----------
+      hunterStatus('Coletando feeds (CDN)...');
+      let configs = [];
+      if (paste) {
+        configs = hunterParseBlob(paste);
+      } else {
+        const blobs = await Promise.all(HUNTER_SOURCES.map(function (u) { return hunterPullOne(u); }));
+        configs = hunterParseBlob(blobs.join('\n'));
+        if (!configs.length) configs = hunterParseBlob(HUNTER_BUNDLED);
+      }
+
+      if (!configs.length) {
+        hunterStatus('Nenhuma config encontrada. Cole algumas no campo acima.');
+        return;
+      }
+
+      const slice = configs.slice(0, limit);
+      hunterStatus('Coletadas ' + configs.length + '. Testando ' + slice.length + ' no TCP nativo...');
+
+      let probes = [];
+      try {
+        const res = await fetch('/api/hunter/probe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            targets: slice.map(function (c) { return { host: c.host, port: c.port }; }),
+            concurrency: 24
+          })
+        });
+        const data = await res.json();
+        probes = (data && data.results) || [];
+      } catch (e) {
+        probes = [];
+      }
+
+      const results = slice.map(function (c, i) {
+        const p = probes[i] || null;
+        return {
+          proto: c.proto, id: c.id, host: c.host, port: c.port, sni: c.sni,
+          wsHost: c.wsHost, wsPath: c.wsPath, net: c.net, tls: c.tls, uri: c.uri,
+          alive: !!(p && p.alive), ms: p ? p.ms : 0, ip: p ? p.ip : '-',
+          tlsOk: !!(p && p.alive),
+          score: hunterScore(c, p)
+        };
+      });
+      results.sort(function (a, b) { return b.score - a.score; });
+      state.hunterResults = results;
+      renderHunterResults(configs.length, slice.length);
+    }
+
+    function renderHunterResults(collected, tested) {
+      const box = document.getElementById('hunterResultsBox');
+      const list = state.hunterResults || [];
+      let alive = 0;
+      list.forEach(function (r) { if (r.alive) alive++; });
+      hunterStatus(alive + ' vivas de ' + tested + ' testadas (' + collected + ' coletadas).');
+
+      if (!list.length) {
+        box.innerHTML = '<div class="card" style="text-align:center;color:var(--muted)">Nada encontrado.</div>';
+        return;
+      }
+
+      let html = '<div class="section-title">' + alive + ' configs vivas</div>';
+      list.slice(0, 40).forEach(function (r, i) {
+        const color = r.alive ? '#2ecc71' : '#e74c3c';
+        const label = r.alive ? (r.ms + ' ms') : 'sem resposta';
+        html += '<div class="card" style="padding:12px;margin-bottom:8px">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center">' +
+            '<div>' +
+              '<strong style="text-transform:uppercase;color:var(--accent)">' + r.proto + '</strong>' +
+              '<div style="font-size:0.72rem;color:var(--muted);word-break:break-all">' + r.host + ':' + r.port + '</div>' +
+              '<div style="font-size:0.7rem;color:var(--muted);word-break:break-all">SNI: ' + (r.sni || '-') + '</div>' +
+            '</div>' +
+            '<div style="text-align:right">' +
+              '<span style="font-size:0.7rem;color:' + color + '">' + label + '</span>' +
+              '<div style="font-size:0.68rem;color:var(--muted)">score ' + r.score + '</div>' +
+            '</div>' +
+          '</div>' +
+          '<button class="ota-sync-btn" style="margin-top:8px;width:100%" onclick="useHunterConfig(' + i + ')">USAR ESTA NO VORTEX</button>' +
+        '</div>';
+      });
+      box.innerHTML = html;
+    }
+
+    async function useHunterConfig(idx) {
+      const r = (state.hunterResults || [])[idx];
+      if (!r) return;
+
+      // Aplica a config achada na aba Avancado e conecta com o tunel do Vortex.
+      document.getElementById('sniInput').value = r.sni || r.host;
+      const modeSel = document.getElementById('modeSelect');
+      if (r.net === 'ws') {
+        modeSel.value = 'ssl_payload_ws';
+      } else if (r.tls) {
+        modeSel.value = 'ssl_sni';
+      } else {
+        modeSel.value = 'direct_split';
+      }
+      const payloadBox = document.getElementById('payloadInput');
+      if (r.wsHost) {
+        payloadBox.value = 'GET ' + (r.wsPath || '/') + ' HTTP/1.1[crlf]Host: ' + r.wsHost + '[crlf]Connection: Upgrade[crlf][crlf]';
+      } else {
+        payloadBox.value = '';
+      }
+
+      hunterStatus('Conectando em ' + r.host + ':' + r.port + ' via ' + modeSel.value + '...');
+      await startBothEngines();
+      switchTab('home', 0);
+      hunterStatus('Tunel acionado. Confira o status na aba Conectar.');
     }
 
     renderRouteDiary();
