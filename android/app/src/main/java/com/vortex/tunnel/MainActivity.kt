@@ -70,6 +70,33 @@ class MainActivity : Activity() {
     }
 
     inner class OtaBridge {
+        // Versao REAL do pacote instalado. O JS usa isto em vez de um numero
+        // chumbado no bundle — senao, depois de atualizar, a UI continua
+        // achando que esta velha e pede update pra sempre.
+        @JavascriptInterface
+        fun getAppBuild(): Int {
+            return try {
+                val info = packageManager.getPackageInfo(packageName, 0)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    info.longVersionCode.toInt()
+                } else {
+                    @Suppress("DEPRECATION")
+                    info.versionCode
+                }
+            } catch (e: Exception) {
+                0
+            }
+        }
+
+        @JavascriptInterface
+        fun getAppVersion(): String {
+            return try {
+                packageManager.getPackageInfo(packageName, 0).versionName ?: "0"
+            } catch (e: Exception) {
+                "0"
+            }
+        }
+
         @JavascriptInterface
         fun downloadAndInstallApk(apkUrl: String) {
             runOnUiThread {

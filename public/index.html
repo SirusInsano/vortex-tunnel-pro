@@ -599,7 +599,21 @@
   </nav>
 
   <script>
-    const LOCAL_APP_BUILD = 29;
+    // Build de reserva (browser / .exe). No APK o valor real vem do pacote
+    // instalado via DragonNativeOTA.getAppBuild() — assim a UI nunca fica
+    // pedindo update de uma versao que ela ja e.
+    const LOCAL_APP_BUILD_FALLBACK = 31;
+
+    function localAppBuild() {
+      try {
+        if (window.DragonNativeOTA && window.DragonNativeOTA.getAppBuild) {
+          const n = Number(window.DragonNativeOTA.getAppBuild());
+          if (isFinite(n) && n > 0) return n;
+        }
+      } catch (e) {}
+      return LOCAL_APP_BUILD_FALLBACK;
+    }
+
     const GITHUB_RAW_BASE = 'https://raw.githubusercontent.com/SirusInsano/vortex-tunnel-pro/main';
 
     let state = {
@@ -643,13 +657,20 @@
 
         if (verRes.ok) {
           const verData = await verRes.json();
-          if (verData.build && Number(verData.build) > LOCAL_APP_BUILD) {
+          const myBuild = localAppBuild();
+          if (verData.build && Number(verData.build) > myBuild) {
             const banner = document.getElementById('apkUpdateBanner');
             document.getElementById('newApkTitle').textContent = `Novo Motor v${verData.version} Disponível!`;
             document.getElementById('newApkNotes').textContent = verData.notes || 'Instala direto por cima sem conflito';
             banner.classList.add('show');
-          } else if (manual) {
-            otaText.innerHTML = `DragonVortex <b>v${verData.version} Atualizado ✓</b>`;
+          } else {
+            // Ja estamos na versao da nuvem: fecha o banner se ficou aberto
+            // de uma checagem anterior (era o loop do "pede update infinito").
+            const banner = document.getElementById('apkUpdateBanner');
+            if (banner) banner.classList.remove('show');
+            if (manual) {
+              otaText.innerHTML = `DragonVortex <b>v${verData.version} Atualizado ✓</b>`;
+            }
           }
         }
       } catch (e) {
